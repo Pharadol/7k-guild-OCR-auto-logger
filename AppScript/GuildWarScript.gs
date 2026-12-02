@@ -15,13 +15,24 @@ function getGuildWarConfig() {
   const excludedTabs = new Set(['Template', 'Boss Guild', 'Boss Guild Log']);
 
   sheets.forEach(s => {
-    const name = s.getName().trim();
-    const isWarTab = /^Season \d+$/i.test(name) || /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(name);
+    const cleanName = s.getName().trim();
+    const isWarTab = /^Season \d+$/i.test(cleanName)
+      || /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(cleanName)
+      || /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\s*-\s*\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(cleanName);
 
-    if (!excludedTabs.has(name) && isWarTab) {
-      seasons.push(name);
-      const vals = s.getRange(4, 1, 30, 1).getValues().flat().filter(Boolean);
-      if (vals.length > 0) members = vals.map(v => String(v).trim());
+    if (!excludedTabs.has(cleanName) && isWarTab) {
+      seasons.push(cleanName);
+      const lastRow = s.getLastRow();
+      if (lastRow >= 4) {
+        const colA = s.getRange(4, 1, lastRow - 3, 1).getValues().flat();
+        const tabMembers = [];
+        for (let i = 0; i < colA.length; i++) {
+          const val = String(colA[i] || '').trim();
+          if (/^sum$/i.test(val)) break;
+          if (val) tabMembers.push(val);
+        }
+        if (tabMembers.length > 0) members = tabMembers;
+      }
     }
   });
 
@@ -30,8 +41,10 @@ function getGuildWarConfig() {
 
 function saveGuildWarData(payload) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(payload.season);
-  if (!sheet) throw new Error('Sheet not found: ' + payload.season);
+  const targetSeason = String(payload.season).trim();
+  const sheet = ss.getSheetByName(targetSeason)
+    || ss.getSheets().find(s => s.getName().trim() === targetSeason);
+  if (!sheet) throw new Error('Sheet not found: ' + targetSeason);
 
   const roundNum = Number(payload.round);
   if (!roundNum || roundNum < 1 || roundNum > 18) {
@@ -41,32 +54,72 @@ function saveGuildWarData(payload) {
   const winCol = 2 + (roundIdx * 2);  // Round 1 = Col B (2)
   const loseCol = 3 + (roundIdx * 2); // Round 1 = Col C (3)
 
+  const lastRow = sheet.getLastRow();
+  const colA = lastRow >= 4 ? sheet.getRange(4, 1, lastRow - 3, 1).getValues() : [];
+
+  let sumRow = null;
+  let guildRow = 37;
+  let scoreRow = 38;
+  const rowMap = {};
+
+  colA.forEach((row, idx) => {
+    const rowNum = 4 + idx;
+    const val = String(row[0] || '').trim();
+    if (!val) return;
+    if (/^sum$/i.test(val) && sumRow === null) {
+      sumRow = rowNum;
+      return;
+    }
+    if (/^guild$/i.test(val)) {
+      guildRow = rowNum;
+      return;
+    }
+    if (/^score$/i.test(val)) {
+      scoreRow = rowNum;
+      return;
+    }
+    if (sumRow === null) {
+      rowMap[val] = rowNum;
+    }
+  });
+
   if (typeof payload.sweepAll === 'boolean') {
     sheet.getRange(1, winCol).setValue(payload.sweepAll);
   }
 
   if (payload.enemyGuild && payload.enemyGuild.trim() !== '') {
-    sheet.getRange(37, winCol).setValue(payload.enemyGuild.trim());
+    sheet.getRange(guildRow, winCol).setValue(payload.enemyGuild.trim());
   }
   if (payload.ourScore !== '' && payload.enemyScore !== '') {
-    sheet.getRange(38, winCol).setValue(`${payload.ourScore} vs ${payload.enemyScore}`);
+    sheet.getRange(scoreRow, winCol).setValue(`${payload.ourScore} vs ${payload.enemyScore}`);
   }
-
-  const ignRange = sheet.getRange(4, 1, 30, 1).getValues();
-  const rowMap = {};
-  ignRange.forEach((row, idx) => {
-    if (row[0]) rowMap[String(row[0]).trim()] = 4 + idx;
-  });
 
   let updatedCount = 0;
   payload.records.forEach(rec => {
     const targetRow = rowMap[rec.ign];
     if (targetRow) {
-      sheet.getRange(targetRow, winCol).setValue(Number(rec.win));
-      sheet.getRange(targetRow, loseCol).setValue(Number(rec.lose));
+      if (rec.isLeft) {
+        sheet.getRange(targetRow, winCol).clearContent();
+        sheet.getRange(targetRow, loseCol).clearContent();
+      } else {
+        writeStatCell(sheet.getRange(targetRow, winCol), rec.win);
+        writeStatCell(sheet.getRange(targetRow, loseCol), rec.lose);
+      }
       updatedCount++;
     }
   });
 
-  return `Saved Guild War ${payload.season} (Round ${roundNum}) for ${updatedCount} members!`;
+  return `Saved Guild War ${targetSeason} (Round ${roundNum}) for ${updatedCount} members!`;
+}
+
+function writeStatCell(range, rawVal) {
+  if (rawVal === '' || rawVal === null || rawVal === undefined) {
+    range.clearContent();
+    return;
+  }
+  const num = Math.trunc(Number(rawVal));
+  if (isNaN(num) || num < 0 || num > 5) {
+    throw new Error('Win/Lose values must be between 0 and 5');
+  }
+  range.setValue(num);
 }
