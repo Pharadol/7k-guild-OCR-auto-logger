@@ -272,15 +272,15 @@
 
     <div class="grid grid-cols-12 gap-3.5 pt-2.5 border-t border-zinc-800/80">
       <div class="col-span-6">
-        <label class="block text-xs font-medium text-zinc-400 mb-1">Opponent Guild (Row 37)</label>
+        <label class="block text-xs font-medium text-zinc-400 mb-1">Opponent Guild</label>
         <input type="text" id="enemyGuild" placeholder="e.g., BuffaloRiders" class="w-full bg-zinc-950 border border-zinc-800 hover:border-zinc-700 focus:border-amber-500/60 focus:outline-none rounded-lg px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 transition-colors">
       </div>
       <div class="col-span-3">
-        <label class="block text-xs font-medium text-zinc-400 mb-1">Our Score (Row 38)</label>
+        <label class="block text-xs font-medium text-zinc-400 mb-1">Our Score</label>
         <input type="number" id="ourScore" placeholder="3515" class="w-full bg-zinc-950 border border-zinc-800 hover:border-zinc-700 focus:border-emerald-500/60 focus:outline-none rounded-lg px-3 py-1.5 text-sm font-mono font-semibold text-emerald-400 placeholder:text-zinc-600 transition-colors">
       </div>
       <div class="col-span-3">
-        <label class="block text-xs font-medium text-zinc-400 mb-1">Opponent Score (Row 38)</label>
+        <label class="block text-xs font-medium text-zinc-400 mb-1">Opponent Score</label>
         <input type="number" id="enemyScore" placeholder="2065" class="w-full bg-zinc-950 border border-zinc-800 hover:border-zinc-700 focus:border-rose-500/60 focus:outline-none rounded-lg px-3 py-1.5 text-sm font-mono font-semibold text-rose-400 placeholder:text-zinc-600 transition-colors">
       </div>
     </div>
@@ -320,12 +320,13 @@
             <th class="py-2.5 px-3">Matched Member (Enter/Click)</th>
             <th class="py-2.5 px-3 w-32">Win</th>
             <th class="py-2.5 px-3 w-24">Lose</th>
+            <th class="py-2.5 px-3 w-20 text-center">Left</th>
             <th class="py-2.5 px-3 w-52">Score Crop (Enter/Click)</th>
           </tr>
         </thead>
         <tbody id="resultBody" class="divide-y divide-zinc-800/60 text-sm">
           <tr>
-            <td colspan="7" class="py-12 text-center text-zinc-500 text-sm">
+            <td colspan="8" class="py-12 text-center text-zinc-500 text-sm">
               No screenshots scanned yet. Upload images above to begin.
             </td>
           </tr>
@@ -335,8 +336,11 @@
   </div>
 
   <!-- Action Footer -->
-  <div class="flex items-center justify-between pt-0.5">
-    <div id="missingAlert" class="text-sm text-zinc-500 font-medium">Waiting for scan...</div>
+  <div class="flex items-center justify-between pt-0.5 gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div id="missingAlert" class="text-sm text-zinc-500 font-medium truncate">Waiting for scan...</div>
+      <div id="attackSummary" class="hidden shrink-0 text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300"></div>
+    </div>
     <button id="saveBtn" onclick="submitToSheet()" disabled class="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed text-zinc-950 font-bold text-sm px-6 py-2 rounded-lg shadow-lg shadow-emerald-500/10 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:ring-offset-2 focus:ring-offset-zinc-950 transition-all">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
       Save to Google Sheet
@@ -527,7 +531,7 @@
     let highlightedRowIdx = null;
     let popoverFocusIdx = 0;
 
-    const COL_ORDER = ['nameImg', 'member', 'val1', 'val2', 'scoreImg'];
+    const COL_ORDER = ['nameImg', 'member', 'val1', 'val2', 'left', 'scoreImg'];
 
     const roundSel = document.getElementById('warRound');
     roundSel.innerHTML = '<option value="" disabled selected class="text-zinc-500 font-normal">-- Select Round --</option>';
@@ -645,6 +649,8 @@
           openFullImageWindow(row.imgIndex, row.rowInImg, rowIdx);
         } else if (colName === 'member') {
           openMemberPopover(rowIdx, cellEl);
+        } else if (colName === 'left') {
+          toggleLeftMember(rowIdx);
         } else if (colName === 'val1' || colName === 'val2') {
           if (rowIdx < extractedRows.length - 1) {
             focusCell(rowIdx + 1, 'member');
@@ -659,7 +665,11 @@
     });
 
     function focusCell(rowIdx, colName) {
-      const target = document.querySelector(`[data-row="${rowIdx}"][data-col="${colName}"]`);
+      let target = document.querySelector(`[data-row="${rowIdx}"][data-col="${colName}"]`);
+      if (target && target.disabled) {
+        target = document.querySelector(`[data-row="${rowIdx}"][data-col="left"]`)
+          || document.querySelector(`[data-row="${rowIdx}"][data-col="member"]`);
+      }
       if (!target) return;
       setHighlightedRow(rowIdx);
       target.focus();
@@ -693,11 +703,13 @@
 
         tr.className = isHighlighted
           ? 'bg-purple-500/20 ring-1 ring-inset ring-purple-400/60 transition-colors cursor-pointer'
-          : (row.statError || isDuplicate
+          : (!row.isLeft && (row.statError || isDuplicate)
             ? 'bg-rose-500/10 transition-colors cursor-pointer'
-            : (row.lowConf || !row.ign
-              ? 'bg-amber-500/10 transition-colors cursor-pointer'
-              : 'hover:bg-zinc-900/80 transition-colors cursor-pointer'));
+            : (row.isLeft
+              ? 'bg-zinc-900/40 opacity-75 transition-colors cursor-pointer'
+              : (row.lowConf || !row.ign
+                ? 'bg-amber-500/10 transition-colors cursor-pointer'
+                : 'hover:bg-zinc-900/80 transition-colors cursor-pointer')));
       });
     }
 
@@ -848,7 +860,7 @@
             statError = true;
           }
 
-          extractedRows.push({ imgIndex: f, rowInImg: r, previewNameImg, previewScoreImg, rawName, ign: '', val1: win, val2: lose, statError, lowConf: false });
+          extractedRows.push({ imgIndex: f, rowInImg: r, previewNameImg, previewScoreImg, rawName, ign: '', val1: win, val2: lose, statError, lowConf: false, isLeft: false });
         }
       }
 
@@ -859,6 +871,7 @@
       assignUniqueMembers();
       renderTable();
       checkMissingMembers();
+      updateAttackSummary();
 
       status.textContent = `✅ Scanned ${extractedRows.length} rows! Use Tab / Arrow keys / Enter to review & edit.`;
       document.getElementById('saveBtn').disabled = false;
@@ -1033,9 +1046,14 @@
       const editedRow = activeRowIdx;
       extractedRows[editedRow].ign = memberName;
       extractedRows[editedRow].lowConf = false;
+      if (/\(left\)/i.test(memberName)) {
+        extractedRows[editedRow].isLeft = true;
+        extractedRows[editedRow].statError = false;
+      }
       closeMemberPopover(false);
       renderTable();
       checkMissingMembers();
+      updateAttackSummary();
       focusCell(editedRow, 'member');
     }
 
@@ -1043,9 +1061,83 @@
       e.stopPropagation();
       extractedRows[idx].ign = '';
       extractedRows[idx].lowConf = true;
+      extractedRows[idx].isLeft = false;
       renderTable();
       checkMissingMembers();
+      updateAttackSummary();
       focusCell(idx, 'member');
+    }
+
+    function onStatInput(idx, field, inputEl) {
+      const row = extractedRows[idx];
+      if (!row || row.isLeft) return;
+
+      const raw = inputEl.value.trim();
+      if (raw === '') {
+        row[field] = '';
+      } else {
+        let num = Math.trunc(Number(raw));
+        if (Number.isNaN(num) || num < 0) num = 0;
+        if (num > 5) num = 5;
+        inputEl.value = num;
+        row[field] = num;
+      }
+
+      const w = row.val1 === '' ? 0 : Number(row.val1);
+      const l = row.val2 === '' ? 0 : Number(row.val2);
+      row.statError = (w + l) > 5;
+
+      const val1El = document.querySelector(`[data-row="${idx}"][data-col="val1"]`);
+      const val2El = document.querySelector(`[data-row="${idx}"][data-col="val2"]`);
+      [val1El, val2El].forEach(el => {
+        if (!el) return;
+        el.classList.toggle('border-rose-500', row.statError);
+        el.classList.toggle('text-rose-400', row.statError);
+        el.classList.toggle('font-bold', row.statError);
+        el.classList.toggle('border-zinc-800', !row.statError);
+      });
+
+      updateRowHighlights();
+      updateAttackSummary();
+    }
+
+    function toggleLeftMember(idx) {
+      const row = extractedRows[idx];
+      if (!row) return;
+      row.isLeft = !row.isLeft;
+      if (row.isLeft) {
+        row.statError = false;
+      }
+      renderTable();
+      checkMissingMembers();
+      updateAttackSummary();
+      focusCell(idx, 'left');
+    }
+
+    function updateAttackSummary() {
+      const summaryEl = document.getElementById('attackSummary');
+      if (!summaryEl) return;
+      if (!extractedRows.length) {
+        summaryEl.classList.add('hidden');
+        return;
+      }
+
+      let totalWin = 0;
+      let totalLose = 0;
+      let leftCount = 0;
+
+      extractedRows.forEach(r => {
+        if (r.isLeft) {
+          leftCount++;
+        } else {
+          totalWin += Number(r.val1) || 0;
+          totalLose += Number(r.val2) || 0;
+        }
+      });
+
+      const totalAttacks = totalWin + totalLose;
+      summaryEl.classList.remove('hidden');
+      summaryEl.innerHTML = `⚔️ Attacks: <span class="text-amber-400">${totalAttacks}</span> (<span class="text-emerald-400">${totalWin}W</span> / <span class="text-rose-400">${totalLose}L</span>)${leftCount > 0 ? ` <span class="text-zinc-500">• ${leftCount} Left</span>` : ''}`;
     }
 
     function renderTable() {
@@ -1057,9 +1149,11 @@
         
         const rowBg = isHighlighted
           ? 'bg-purple-500/20 ring-1 ring-inset ring-purple-400/60'
-          : (row.statError || isDuplicate
+          : (!row.isLeft && (row.statError || isDuplicate)
             ? 'bg-rose-500/10' 
-            : (row.lowConf || !row.ign ? 'bg-amber-500/10' : 'hover:bg-zinc-900/80'));
+            : (row.isLeft
+              ? 'bg-zinc-900/40 opacity-75'
+              : (row.lowConf || !row.ign ? 'bg-amber-500/10' : 'hover:bg-zinc-900/80')));
 
         const badgeClass = !row.ign
           ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
@@ -1095,16 +1189,27 @@
             </button>
           </td>
           <td class="py-1.5 px-3">
-            <input type="number" data-row="${idx}" data-col="val1" value="${row.val1}" min="0" max="5"
+            <input type="number" data-row="${idx}" data-col="val1" value="${row.isLeft ? '' : row.val1}" placeholder="${row.isLeft ? '—' : ''}" min="0" max="5" step="1" ${row.isLeft ? 'disabled' : ''}
               onfocus="setHighlightedRow(${idx}); this.select();"
-              onchange="extractedRows[${idx}].val1 = Number(this.value); extractedRows[${idx}].statError = false; updateRowHighlights();"
-              class="w-full bg-zinc-950 border ${row.statError ? 'border-rose-500 text-rose-400 font-bold' : 'border-zinc-800'} focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 rounded-lg px-3 py-1.5 font-mono text-sm text-zinc-100 transition-all">
+              onkeydown="if(['-','+','e','E','.'].includes(event.key)) event.preventDefault();"
+              oninput="onStatInput(${idx}, 'val1', this)"
+              class="w-full bg-zinc-950 border ${!row.isLeft && row.statError ? 'border-rose-500 text-rose-400 font-bold' : 'border-zinc-800'} ${row.isLeft ? 'opacity-40 cursor-not-allowed text-center' : ''} focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 rounded-lg px-3 py-1.5 font-mono text-sm text-zinc-100 transition-all">
           </td>
           <td class="py-1.5 px-3">
-            <input type="number" data-row="${idx}" data-col="val2" value="${row.val2}" min="0" max="5"
+            <input type="number" data-row="${idx}" data-col="val2" value="${row.isLeft ? '' : row.val2}" placeholder="${row.isLeft ? '—' : ''}" min="0" max="5" step="1" ${row.isLeft ? 'disabled' : ''}
               onfocus="setHighlightedRow(${idx}); this.select();"
-              onchange="extractedRows[${idx}].val2 = Number(this.value); extractedRows[${idx}].statError = false; updateRowHighlights();"
-              class="w-full bg-zinc-950 border ${row.statError ? 'border-rose-500 text-rose-400 font-bold' : 'border-zinc-800'} focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 rounded-lg px-3 py-1.5 font-mono text-sm text-zinc-100 transition-all">
+              onkeydown="if(['-','+','e','E','.'].includes(event.key)) event.preventDefault();"
+              oninput="onStatInput(${idx}, 'val2', this)"
+              class="w-full bg-zinc-950 border ${!row.isLeft && row.statError ? 'border-rose-500 text-rose-400 font-bold' : 'border-zinc-800'} ${row.isLeft ? 'opacity-40 cursor-not-allowed text-center' : ''} focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 rounded-lg px-3 py-1.5 font-mono text-sm text-zinc-100 transition-all">
+          </td>
+          <td class="py-1.5 px-3 text-center">
+            <button type="button" data-row="${idx}" data-col="left"
+              onfocus="setHighlightedRow(${idx})"
+              onclick="toggleLeftMember(${idx})"
+              title="Mark as Left Guild (clears & locks Win/Lose)"
+              class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all focus:outline-none focus:ring-2 focus:ring-purple-400 ${row.isLeft ? 'bg-rose-500/20 border-rose-500/50 text-rose-300' : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'}">
+              ${row.isLeft ? 'Left' : 'Active'}
+            </button>
           </td>
           <td class="py-1.5 px-3">
             <button type="button" data-row="${idx}" data-col="scoreImg"
@@ -1123,18 +1228,19 @@
       const validIgnList = extractedRows.map(r => r.ign).filter(Boolean);
       const foundSet = new Set(validIgnList);
       const duplicates = validIgnList.filter((item, index) => validIgnList.indexOf(item) !== index);
-      const missing = roster.filter(m => !foundSet.has(m));
+      const activeRoster = roster.filter(m => !/\(left\)/i.test(m));
+      const missing = activeRoster.filter(m => !foundSet.has(m));
       const alertEl = document.getElementById('missingAlert');
 
       if (duplicates.length > 0) {
         alertEl.textContent = `❌ Duplicate member: ${[...new Set(duplicates)].join(', ')}`;
-        alertEl.className = 'text-sm text-rose-400 font-medium';
+        alertEl.className = 'text-sm text-rose-400 font-medium truncate';
       } else if (missing.length > 0) {
         alertEl.textContent = `⚠️ Missing ${missing.length} members: ${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '...' : ''}`;
-        alertEl.className = 'text-sm text-amber-400 font-medium';
+        alertEl.className = 'text-sm text-amber-400 font-medium truncate';
       } else {
-        alertEl.textContent = '✅ All 30 members matched with zero duplicates';
-        alertEl.className = 'text-sm text-emerald-400 font-medium';
+        alertEl.textContent = `✅ All ${activeRoster.length} active members matched with zero duplicates`;
+        alertEl.className = 'text-sm text-emerald-400 font-medium truncate';
       }
     }
 
@@ -1156,7 +1262,7 @@
 
       // Check if any member has unassigned IGN or if any WIN/LOSE cell is marked red (statError)
       const unassigned = extractedRows.filter(r => !r.ign);
-      const statErrors = extractedRows.filter(r => r.statError);
+      const statErrors = extractedRows.filter(r => !r.isLeft && r.statError);
 
       if (unassigned.length > 0 || statErrors.length > 0) {
         const issues = [];
@@ -1197,7 +1303,12 @@
         enemyGuild: document.getElementById('enemyGuild').value,
         ourScore: document.getElementById('ourScore').value,
         enemyScore: document.getElementById('enemyScore').value,
-        records: validRecords.map(r => ({ ign: r.ign, win: r.val1, lose: Number(r.val2) }))
+        records: validRecords.map(r => ({
+          ign: r.ign,
+          isLeft: !!r.isLeft,
+          win: (r.isLeft || r.val1 === '') ? '' : Number(r.val1),
+          lose: (r.isLeft || r.val2 === '') ? '' : Number(r.val2)
+        }))
       };
 
       google.script.run
